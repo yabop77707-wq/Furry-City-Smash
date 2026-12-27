@@ -4,15 +4,17 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private var gameView: WebView? = null
-    private var restarting = false
+    private var errorView: TextView? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,6 +35,8 @@ class MainActivity : Activity() {
             val game = WebView(this)
             gameView = game
             game.setBackgroundColor(Color.rgb(15, 23, 42))
+            // Software rendering test for devices whose GPU driver crashes WebView.
+            game.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             game.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -40,23 +44,39 @@ class MainActivity : Activity() {
                 allowContentAccess = true
                 mediaPlaybackRequiresUserGesture = true
             }
-            game.webChromeClient = WebChromeClient()
+            game.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        showError(
+                            "Ошибка игры (JavaScript):\n${message.message()}\nСтрока: ${message.lineNumber()}"
+                        )
+                    }
+                    return true
+                }
+            }
             game.webViewClient = object : WebViewClient() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    if (request.isForMainFrame) {
+                        showError("Не удалось загрузить игру.\nКод ошибки: ${error.errorCode}\n${error.description}")
+                    }
+                }
+
                 override fun onRenderProcessGone(
                     view: WebView,
                     detail: RenderProcessGoneDetail
                 ): Boolean {
-                    if (gameView === view && !restarting) {
-                        restarting = true
-                        view.post {
-                            try {
-                                view.stopLoading()
-                                view.destroy()
-                            } catch (_: Throwable) {
-                            }
-                            gameView = null
-                            restarting = false
-                            startGame()
+                    if (gameView === view) {
+                        gameView = null
+                        showError(
+                            "Android WebView аварийно завершился.\nПричина: ${if (detail.didCrash()) "сбой" else "система завершила процесс"}\nПроверь обновления Android System WebView и Chrome."
+                        )
+                        try {
+                            view.destroy()
+                        } catch (_: Throwable) {
                         }
                     }
                     return true
@@ -69,19 +89,22 @@ class MainActivity : Activity() {
                 try { it.destroy() } catch (_: Throwable) {}
             }
             gameView = null
-            showError("Не удалось запустить игровой экран. Проверь обновление Android System WebView и Chrome.\n\nОшибка: ${error.javaClass.simpleName}")
+            showError("Не удалось запустить игровой экран.\nОшибка: ${error.javaClass.simpleName}\n${error.message ?: ""}")
         }
     }
 
     private fun showError(message: String) {
-        val label = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(15, 23, 42))
-            textSize = 16f
-            setPadding(32, 32, 32, 32)
-            text = message
+        runOnUiThread {
+            val label = errorView ?: TextView(this).apply {
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.rgb(15, 23, 42))
+                textSize = 16f
+                setPadding(32, 32, 32, 32)
+                errorView = this
+            }
+            label.text = message
+            if (label.parent == null) setContentView(label)
         }
-        setContentView(label)
     }
 
     override fun onPause() {
