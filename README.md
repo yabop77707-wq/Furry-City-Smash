@@ -15,3 +15,5 @@ When the workflow finishes:
 4. Open the APK on your Android device and allow installation from your browser/files app if Android asks.
 
 This is an early playable prototype. The visuals are drawn locally with Canvas; no game engine or external runtime is required.
+
+<!-- Rebuild trigger: retry Android APK workflow -->
